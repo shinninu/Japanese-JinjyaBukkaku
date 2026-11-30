@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>参拝日和</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--bg:#f6fbfa;--card:#fff;--ink:#33474a;--sub:#6f8588;--main:#2f7f86;--soft:#e2f2f1;--shu:#c9513d;--line:#d8e9e7}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(#d9f0f5,var(--bg) 260px) var(--bg);color:var(--ink);font-family:"Hiragino Maru Gothic ProN","BIZ UDPGothic",Meiryo,sans-serif;line-height:1.7}
+.wrap{max-width:680px;margin:auto;padding:0 16px 110px}
+header{text-align:center;padding:24px 0 12px}
+h1{margin:0;font-size:1.7rem;letter-spacing:.15em;color:var(--main)}
+header p{margin:4px 0;color:var(--sub);font-size:.85rem}
+.stats{display:flex;gap:10px;margin:10px 0}
+.stats div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:16px;text-align:center;padding:8px;font-size:.75rem;color:var(--sub)}
+.stats b{display:block;font-size:1.4rem;color:var(--main)}
+nav{display:flex;background:var(--card);border-radius:99px;padding:4px;border:1px solid var(--line);position:sticky;top:6px;z-index:1000}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--card);border-radius:99px;padding:7px 14px}
+nav button{flex:1;border:0;padding:8px 2px;font-size:.85rem}
+button.on,button.primary{background:var(--main);color:#fff;border-color:var(--main)}
+input,select,textarea{width:100%;border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:#fff;font-size:16px}
+.filters{display:flex;gap:8px;margin:14px 0}
+.filters select{width:42%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;margin:12px 0;box-shadow:0 3px 12px #2f7f8612;overflow-wrap:anywhere}
+.card h3{margin:2px 0;font-size:1.1rem}
+.tag{display:inline-block;font-size:.72rem;border-radius:99px;padding:0 10px;background:var(--soft);margin-right:6px}
+.tag.want{background:#fdebe6;color:var(--shu)}
+.meta{color:var(--sub);font-size:.8rem}
+.visit{border-top:1px dashed var(--line);margin-top:8px;padding-top:8px}
+.text{white-space:pre-wrap;margin:2px 0}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.actions button,.small{font-size:.78rem;padding:4px 12px}
+.empty{text-align:center;color:var(--sub);padding:36px 10px}
+#map,#pick{border-radius:18px;border:1px solid var(--line);z-index:0}
+#map{height:60vh;margin-top:10px}
+#pick{height:230px;margin-top:8px}
+.fab{position:fixed;right:18px;bottom:22px;z-index:1001;background:var(--shu);color:#fff;border:0;padding:14px 22px;box-shadow:0 5px 16px #c9513d55}
+dialog{width:min(560px,94vw);max-height:90vh;border:0;border-radius:22px;padding:18px;color:var(--ink)}
+dialog::backdrop{background:#1c3c4066}
+label{display:block;margin-top:12px;font-size:.85rem}
+.row{display:flex;gap:8px}.row button{white-space:nowrap}
+.check input{width:auto;margin-right:6px}
+footer{margin-top:36px;text-align:center;font-size:.78rem;color:var(--sub)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>⛩ 参拝日和</h1><p>めぐったご縁と、これからのご縁の記録帳</p></header>
+<div class="stats"><div>行った場所<b id="nDone">0</b></div><div>参拝回数<b id="nVisit">0</b></div><div>行きたい場所<b id="nWant">0</b></div></div>
+<nav>
+<button data-tab="done" class="on">行った場所</button><button data-tab="want">行きたい場所</button><button data-tab="find">さがす</button><button data-tab="map">地図</button>
+</nav>
+
+<section id="listView">
+<div class="filters"><input id="q" type="search" placeholder="名前・場所・感想で検索"><select id="kind"><option value="">すべて</option><option>神社</option><option>お寺</option><option>その他</option></select></div>
+<div id="list"></div>
+</section>
+<section id="findView" hidden>
+<label>都道府県<select id="pref"><option value="">選んでください</option></select></label>
+<label>市区町村<select id="city" disabled><option value="">先に都道府県を選んでください</option></select></label>
+<label id="wardRow" hidden>区<select id="ward"></select></label>
+<div class="filters"><input id="fq" type="search" placeholder="名前で絞り込み"><select id="fkind"><option value="">すべて</option><option>神社</option><option>お寺</option></select></div>
+<p class="meta" id="findMsg" role="status"></p>
+<button type="button" class="small" id="retry" hidden>もう一度試す</button>
+<div id="found"></div>
+<button type="button" id="more" hidden>もっと見る</button>
+<p class="meta">一覧のデータ：© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a><br>載っていない場所や、情報が古い場合もあります。ない場所は「＋ 場所を追加」から登録できます。</p>
+</section>
+
+<section id="mapView" hidden>
+<p class="meta">🟢 行った　🔴 行きたい（ピンを押すと名前が出ます）</p>
+<div id="map"></div>
+<p class="meta" id="noPin"></p>
+</section>
+
+<footer>
+<p>記録はこの端末のブラウザの中に保存されます。<br>ときどきバックアップしてください。</p>
+<button class="small" id="export">バックアップを保存</button>
+<button class="small" id="importBtn">バックアップを読み込む</button>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+</footer>
+</div>
+<button class="fab" id="add">＋ 場所を追加</button>
+
+<dialog id="placeDlg"><form id="placeForm">
+<h2 id="placeTitle">場所を追加</h2>
+<label>名前（必須）<input name="name" required></label>
+<label>種類<select name="kind"><option>神社</option><option>お寺</option><option>その他</option></select></label>
+<label id="statusRow">どちらに入れる？<select name="status"><option value="done">行った場所</option><option value="want">行きたい場所</option></select></label>
+<div id="firstVisit">
+<label>参拝した日<input type="date" name="date"></label>
+<label>感想<textarea name="note" rows="3"></textarea></label>
+<label class="check"><input type="checkbox" name="goshuin">御朱印をいただいた</label>
+</div>
+<label>メモ（ご祭神・ご本尊・行き方など）<textarea name="memo" rows="2"></textarea></label>
+<label>所在地</label>
+<div class="row"><input name="address" placeholder="住所や地名"><button type="button" id="find">地図で探す</button></div>
+<div id="results" class="actions"></div>
+<p class="meta" id="pinInfo"></p>
+<div id="pick"></div>
+<button type="button" class="small" id="clearPin">ピンを消す</button>
+<div class="actions"><button class="primary">保存する</button><button type="button" data-close>やめる</button></div>
+</form></dialog>
+
+<dialog id="visitDlg"><form id="visitForm">
+<h2 id="visitTitle">参拝の記録</h2>
+<label>参拝した日<input type="date" name="date"></label>
+<label>感想<textarea name="note" rows="5"></textarea></label>
+<label class="check"><input type="checkbox" name="goshuin">御朱印をいただいた</label>
+<div class="actions"><button class="primary">保存する</button><button type="button" data-close>やめる</button></div>
+</form></dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const KEY='sanpai-biyori-v1', $=s=>document.querySelector(s);
+let places=[], tab='done', editing=null, visiting=null, visitIndex=null, pin=null;
+try{const s=JSON.parse(localStorage.getItem(KEY)||'[]');if(valid(s))places=s}catch(e){}
+
+function valid(a){return Array.isArray(a)&&a.every(p=>p&&typeof p.id==='string'&&typeof p.name==='string'&&['done','want'].includes(p.status)&&Array.isArray(p.visits)&&p.visits.every(v=>v&&typeof v==='object')&&(p.lat==null&&p.lng==null||Number.isFinite(p.lat)&&Number.isFinite(p.lng)))}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(places))}catch(e){alert('保存できませんでした。ブラウザの設定を確認してください。')}render()}
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function btn(text,fn,cls){const b=el('button',text,cls);b.type='button';b.onclick=fn;return b}
+function today(){const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+const latest=p=>p.visits.reduce((m,v)=>(v.date||'')>m?v.date:m,'');
+
+function card(p){
+  const c=el('article','','card');
+  c.append(el('span',p.kind,'tag'),el('span',p.status==='done'?'参拝済み':'行きたい','tag '+p.status),el('h3',p.name));
+  if(p.address)c.append(el('div','📍 '+p.address,'meta'));
+  if(p.memo)c.append(el('p',p.memo,'text'));
+  p.visits.map((v,i)=>[v,i]).sort((a,b)=>(b[0].date||'').localeCompare(a[0].date||'')).forEach(([v,i])=>{
+    const d=el('div','','visit');
+    d.append(el('div',(v.date?v.date.replaceAll('-','.'):'日付なし')+(v.goshuin?'　🔴御朱印':''),'meta'));
+    if(v.note)d.append(el('p',v.note,'text'));
+    d.append(btn('この記録を編集',()=>openVisit(p,i),'small'),' ',btn('削除',()=>{
+      if(!confirm('この参拝記録を削除しますか？'))return;
+      p.visits.splice(i,1);if(!p.visits.length)p.status='want';save()},'small'));
+    c.append(d)});
+  const a=el('div','','actions');
+  a.append(btn(p.status==='want'?'✓ 参拝した！':'＋ また参拝した',()=>openVisit(p,null),'primary'),btn('場所を編集',()=>openPlace(p)),btn('場所を削除',()=>{
+    if(confirm('「'+p.name+'」を記録ごと削除しますか？')){places=places.filter(x=>x!==p);save()}}));
+  c.append(a);return c;
+}
+
+function render(){
+  $('#nDone').textContent=places.filter(p=>p.status==='done').length;
+  $('#nWant').textContent=places.filter(p=>p.status==='want').length;
+  $('#nVisit').textContent=places.reduce((n,p)=>n+p.visits.length,0);
+  $('#listView').hidden=tab==='map'||tab==='find';$('#findView').hidden=tab!=='find';$('#mapView').hidden=tab!=='map';
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+  if(tab==='map')return drawMap();
+  if(tab==='find')return drawFound();
+  const q=$('#q').value.trim().toLowerCase(),k=$('#kind').value;
+  const shown=places.filter(p=>p.status===tab&&(!k||p.kind===k)&&[p.name,p.address,p.memo,...p.visits.map(v=>v.note)].join(' ').toLowerCase().includes(q));
+  if(tab==='done')shown.sort((a,b)=>latest(b).localeCompare(latest(a)));
+  $('#list').replaceChildren(...shown.map(card));
+  if(!shown.length)$('#list').append(el('div',q||k?'見つかりませんでした':'まだ記録がありません。「＋ 場所を追加」から始めましょう 🌿','empty'));
+}
+
+/* 地図（国土地理院の地理院タイル） */
+function makeMap(id){
+  const m=L.map(id).setView([36.2,137.5],5);
+  L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>'}).addTo(m);
+  return m;
+}
+const dot=(ll,color)=>L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:color,fillOpacity:1});
+let bigMap, layer, pickMap, pickMarker;
+function drawMap(){
+  if(!window.L){$('#map').textContent='地図を読み込めませんでした。通信状況を確認してください。';return}
+  if(!bigMap){bigMap=makeMap('map');layer=L.layerGroup().addTo(bigMap)}
+  bigMap.invalidateSize();layer.clearLayers();
+  const pts=places.filter(p=>p.lat!=null);
+  pts.forEach(p=>{
+    const box=el('div');box.append(el('b',p.name),el('br'),btn('記録を見る',()=>{tab=p.status;$('#q').value=p.name;$('#kind').value='';render()},'small'));
+    dot([p.lat,p.lng],p.status==='done'?'#2f9c78':'#d9503b').bindPopup(box).addTo(layer)});
+  if(pts.length)bigMap.fitBounds(pts.map(p=>[p.lat,p.lng]),{padding:[40,40],maxZoom:14});
+  const none=places.length-pts.length;
+  $('#noPin').textContent=none?'ピン未設定の場所が'+none+'件あります。「場所を編集」から設定できます。':'';
+}
+function setPin(ll,move){
+  pin=ll;
+  $('#pinInfo').textContent=ll?'ピンを設定しました（地図を押すと位置を直せます）':'地図を押すとピンを立てられます（なくても保存できます）';
+  if(!pickMap)return;
+  if(pickMarker)pickMarker.remove();
+  pickMarker=ll?dot(ll,'#d9503b').addTo(pickMap):null;
+  if(ll&&move)pickMap.setView(ll,16);
+}
+
+let searchNo=0;
+$('#find').onclick=async()=>{
+  const f=$('#placeForm').elements,q=f.address.value.trim()||f.name.value.trim(),box=$('#results'),no=++searchNo;
+  if(!q){box.textContent='名前か住所を入力してください';return}
+  box.textContent='検索中…';
+  try{
+    const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(q));
+    if(!r.ok)throw 0;
+    const hits=(await r.json()).slice(0,6);
+    if(no!==searchNo)return;
+    box.replaceChildren(...hits.map(h=>btn(h.properties.title,()=>{const [lng,lat]=h.geometry.coordinates;setPin([lat,lng],true)},'small')));
+    box.append(el('div',hits.length?'合う候補を選んでください。違う場合は地図を直接押してください。':'候補がありません。住所で探すか、地図を直接押してください。','meta'));
+  }catch(e){if(no===searchNo)box.textContent='検索できませんでした。地図を直接押してピンを立ててください。'}
+};
+
+function openPlace(p){
+  editing=p;searchNo++;const form=$('#placeForm'),f=form.elements;form.reset();$('#results').textContent='';
+  $('#placeTitle').textContent=p?'場所を編集':'場所を追加';
+  $('#statusRow').hidden=!!p;
+  if(p){['name','kind','address','memo'].forEach(k=>f[k].value=p[k]||'')}
+  else{f.status.value=tab==='want'?'want':'done';f.date.value=today()}
+  $('#firstVisit').hidden=!!p||f.status.value==='want';
+  $('#placeDlg').showModal();$('#placeDlg').scrollTop=0;
+  if(window.L&&!pickMap){pickMap=makeMap('pick');pickMap.on('click',e=>{const w=e.latlng.wrap();setPin([w.lat,w.lng])})}
+  if(pickMap){pickMap.invalidateSize();pickMap.setView([36.2,137.5],5)}
+  setPin(p&&p.lat!=null?[p.lat,p.lng]:null,true);
+}
+$('#placeForm').elements.status.onchange=e=>$('#firstVisit').hidden=e.target.value==='want';
+const visitFrom=f=>({date:f.date.value,note:f.note.value.trim(),goshuin:f.goshuin.checked});
+$('#placeForm').onsubmit=e=>{
+  e.preventDefault();const f=e.target.elements;
+  if(!f.name.value.trim()){alert('名前を入力してください');return}
+  const data={name:f.name.value.trim(),kind:f.kind.value,address:f.address.value.trim(),memo:f.memo.value.trim(),lat:pin?pin[0]:null,lng:pin?pin[1]:null};
+  if(editing)Object.assign(editing,data);
+  else{const status=f.status.value;places.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2),...data,status,visits:status==='done'?[visitFrom(f)]:[]});tab=status;$('#q').value='';$('#kind').value=''}
+  $('#placeDlg').close();save();
+};
+$('#clearPin').onclick=()=>setPin(null);
+
+function openVisit(p,i){
+  visiting=p;visitIndex=i;const form=$('#visitForm'),f=form.elements;form.reset();
+  const v=i==null?{date:today()}:p.visits[i];
+  f.date.value=v.date||'';f.note.value=v.note||'';f.goshuin.checked=!!v.goshuin;
+  $('#visitTitle').textContent=p.name;$('#visitDlg').showModal();
+}
+$('#visitForm').onsubmit=e=>{
+  e.preventDefault();const v=visitFrom(e.target.elements);
+  if(visitIndex==null)visiting.visits.push(v);else visiting.visits[visitIndex]=v;
+  if(!places.includes(visiting))places.push(visiting);
+  visiting.status='done';if(tab!=='find')tab='done';$('#visitDlg').close();save();
+};
+
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render()});
+$('#q').oninput=$('#kind').onchange=render;
+$('#add').onclick=()=>openPlace(null);
+$('#export').onclick=()=>{
+  const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(places,null,2)],{type:'application/json'}));
+  a.download='sanpai-backup-'+today()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$('#importBtn').onclick=()=>$('#importFile').click();
+$('#importFile').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{const d=JSON.parse(await file.text());if(!valid(d))throw 0;
+    if(confirm('今の記録（'+places.length+'件）を、バックアップの内容（'+d.length+'件）に置き換えますか？')){places=d;save()}
+  }catch(err){alert('このファイルは読み込めませんでした')}
+  e.target.value='';
+};
+/* 地域からさがす（OpenStreetMap / Overpass API） */
+const PREFS='北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 愛知県 三重県 滋賀県 京都府 大阪府 兵庫県 奈良県 和歌山県 鳥取県 島根県 岡山県 広島県 山口県 徳島県 香川県 愛媛県 高知県 福岡県 佐賀県 長崎県 熊本県 大分県 宮崎県 鹿児島県 沖縄県'.split(' ');
+PREFS.forEach(n=>$('#pref').append(new Option(n,n)));
+const cache=new Map();
+let found=[], limit=30, findNo=0, lastLoad=null;
+
+async function overpass(query){
+  if(cache.has(query))return cache.get(query);
+  const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:new URLSearchParams({data:'[out:json][timeout:60];'+query}),signal:AbortSignal.timeout(70000)});
+  if(!r.ok)throw new Error(r.status);
+  const j=await r.json();
+  if(j.remark)throw new Error(j.remark);
+  cache.set(query,j.elements);return j.elements;
+}
+/* 通信の共通処理：古い結果は捨て、失敗したら再試行できるようにする */
+async function load(job){
+  const no=++findNo;lastLoad=job;
+  $('#findMsg').textContent='読み込み中…（少し時間がかかることがあります）';$('#retry').hidden=true;
+  try{
+    const done=await job();
+    if(no!==findNo)return;
+    $('#findMsg').textContent='';done();
+  }catch(e){
+    if(no!==findNo)return;
+    $('#findMsg').textContent='読み込めませんでした。混み合っていることもあるので、少し待ってから試してください。';$('#retry').hidden=false;
+  }
+}
+const areaOf=id=>'area('+(3600000000+id)+')->.a;';
+const options=(sel,first,list)=>sel.replaceChildren(new Option(first[0],first[1]),...list.map(e=>new Option(e.tags['name:ja']||e.tags.name,e.id)));
+function clearFound(){found=[];limit=30;drawFound()}
+function reset(){findNo++;$('#findMsg').textContent='';$('#retry').hidden=true;clearFound()}
+
+$('#pref').onchange=()=>{
+  reset();$('#wardRow').hidden=true;$('#city').disabled=true;
+  options($('#city'),['選んでください',''],[]);
+  const name=$('#pref').value;if(!name)return;
+  load(async()=>{
+    /* 東京23区（特別区）も市町村と同じ admin_level=7 */
+    const list=await overpass('area["name"="'+name+'"]["admin_level"="4"]->.a;rel(area.a)["boundary"="administrative"]["admin_level"="7"];out tags;');
+    if(!list.length)throw new Error('empty');
+    list.sort((a,b)=>a.tags.name.localeCompare(b.tags.name,'ja'));
+    return()=>{options($('#city'),['選んでください',''],list);$('#city').disabled=false};
+  });
+};
+$('#city').onchange=()=>{
+  reset();$('#wardRow').hidden=true;
+  const id=Number($('#city').value);if(!id)return;
+  const isCity=$('#city').selectedOptions[0].text.endsWith('市');
+  load(async()=>{
+    const wards=isCity?await overpass(areaOf(id)+'rel(area.a)["boundary"="administrative"]["admin_level"="8"]["name"~"区$"];out tags;'):[];
+    const list=await spots(id);
+    return()=>{
+      if(!list.length)$('#findMsg').textContent='この地域の情報は見つかりませんでした。';
+      if(wards.length){options($('#ward'),['市全体',id],wards);$('#wardRow').hidden=false}
+      found=list;drawFound();
+    };
+  });
+};
+$('#ward').onchange=()=>{
+  reset();const id=Number($('#ward').value);
+  load(async()=>{const list=await spots(id);return()=>{found=list;drawFound()}});
+};
+async function spots(id){
+  const els=await overpass(areaOf(id)+'nwr(area.a)["amenity"="place_of_worship"]["religion"~"^(shinto|buddhist)$"]["name"];out center tags;');
+  return els.map(e=>{const t=e.tags,at=e.center||e;return{src:e.type+'/'+e.id,name:t['name:ja']||t.name,kana:t['name:ja-Hira']||t['name:ja_kana']||'',kind:t.religion==='shinto'?'神社':'お寺',lat:at.lat,lng:at.lon,address:[t['addr:city'],t['addr:quarter'],t['addr:neighbourhood'],t['addr:block_number'],t['addr:housenumber']].filter(Boolean).join(' ')}})
+    .filter(x=>Number.isFinite(x.lat)).sort((a,b)=>(a.kana||a.name).localeCompare(b.kana||b.name,'ja'));
+}
+const registered=x=>places.find(p=>p.src===x.src||p.name===x.name&&p.lat!=null&&Math.abs(p.lat-x.lat)<.003&&Math.abs(p.lng-x.lng)<.003);
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2);
+function addFound(x,status){
+  const p={id:newId(),src:x.src,name:x.name,kind:x.kind,address:x.address,memo:'',lat:x.lat,lng:x.lng,status:'want',visits:[]};
+  if(status==='want'){places.push(p);save()}
+  else openVisit(p,null); /* 感想を保存したときに登録される */
+}
+function foundCard(x){
+  const c=el('article','','card'),mine=registered(x),a=el('div','','actions');
+  c.append(el('span',x.kind,'tag'),el('h3',x.name));
+  if(x.address)c.append(el('div','📍 '+x.address,'meta'));
+  if(mine)a.append(el('span',mine.status==='done'?'✓ 参拝済みに登録中':'♡ 行きたい場所に登録中','tag '+mine.status));
+  else a.append(btn('♡ 行きたい',()=>addFound(x,'want')),btn('✓ 行った',()=>addFound(x,'done'),'primary'));
+  const link=el('a','地図で見る ↗','meta');link.href='https://www.google.com/maps/search/?api=1&query='+x.lat+','+x.lng;link.target='_blank';link.rel='noopener';
+  a.append(link);c.append(a);return c;
+}
+function drawFound(){
+  const q=$('#fq').value.trim(),k=$('#fkind').value;
+  const list=found.filter(x=>(!k||x.kind===k)&&(x.name+x.kana).includes(q));
+  const head=found.length?[el('p',list.length+'件','meta')]:[];
+  $('#found').replaceChildren(...head,...list.slice(0,limit).map(foundCard));
+  $('#more').hidden=list.length<=limit;
+}
+$('#fq').oninput=$('#fkind').onchange=()=>{limit=30;drawFound()};
+$('#more').onclick=()=>{limit+=30;drawFound()};
+$('#retry').onclick=()=>load(lastLoad);
+
+render();
+</script>
+</body>
+</html>
